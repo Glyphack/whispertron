@@ -17,7 +17,9 @@ enum WhisperError: Error {
 }
 
 protocol SpeechModel: Actor {
-  func transcribe(samples: [Float], config: AppConfiguration, preview: Bool) -> String
+  func transcribe(samples: [Float], config: AppConfiguration) -> String
+  /// Shows the text of the running recording until the task is cancelled.
+  func preview(_ recorder: Recorder, config: AppConfiguration, show: @MainActor (String) -> Void) async
 }
 
 actor WhisperContext: SpeechModel {
@@ -31,7 +33,17 @@ actor WhisperContext: SpeechModel {
     whisper_free(context)
   }
 
-  func transcribe(samples: [Float], config: AppConfiguration, preview: Bool) -> String {
+  func transcribe(samples: [Float], config: AppConfiguration) -> String {
+    transcribe(samples: samples, config: config, preview: false)
+  }
+
+  func preview(_ recorder: Recorder, config: AppConfiguration, show: @MainActor (String) -> Void) async {
+    while (try? await Task.sleep(nanoseconds: 1_500_000_000)) != nil {
+      await show(transcribe(samples: recorder.snapshot(seconds: 10), config: config, preview: true))
+    }
+  }
+
+  private func transcribe(samples: [Float], config: AppConfiguration, preview: Bool) -> String {
     let padded = samples + [Float](repeating: 0, count: 8000)
     var params = whisper_full_default_params(preview ? WHISPER_SAMPLING_GREEDY : WHISPER_SAMPLING_BEAM_SEARCH)
     params.translate = config.translateToEnglish

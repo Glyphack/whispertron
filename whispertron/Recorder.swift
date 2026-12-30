@@ -135,6 +135,11 @@ actor Recorder {
     return Recorder.resample(tail, from: rate)
   }
 
+  /// The recorded audio after the first `start` samples, at the sample rate of the microphone.
+  nonisolated func recorded(from start: Int) -> (samples: [Float], sampleRate: Double) {
+    captured.withLock { (Array($0.samples.dropFirst(start)), $0.sampleRate) }
+  }
+
   private func handleConfigurationChange() {
     logger.info("Audio configuration changed")
     DiagnosticLog.shared.write(
@@ -174,18 +179,32 @@ actor Recorder {
 
   static func resample(_ samples: [Float], from rate: Double) -> [Float] {
     guard rate != 16000, !samples.isEmpty else { return samples }
+    return Resampler(from: rate)?.resample(samples, isLast: true) ?? []
+  }
+}
+
+/// Converts audio to 16 kHz piece by piece, without gaps between the pieces.
+final class Resampler {
+  private let converter: AVAudioConverter
+
+  init?(from rate: Double) {
     let inFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
     let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-    guard let converter = AVAudioConverter(from: inFormat, to: outFormat),
-      let input = AVAudioPCMBuffer(pcmFormat: inFormat, frameCapacity: AVAudioFrameCount(samples.count)),
-      let output = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: AVAudioFrameCount(Double(samples.count) * 16000 / rate) + 1)
+    guard let converter = AVAudioConverter(from: inFormat, to: outFormat) else { return nil }
+    self.converter = converter
+  }
+
+  func resample(_ samples: [Float], isLast: Bool) -> [Float] {
+    let outCount = Double(samples.count) * 16000 / converter.inputFormat.sampleRate
+    guard let input = AVAudioPCMBuffer(pcmFormat: converter.inputFormat, frameCapacity: AVAudioFrameCount(samples.count)),
+      let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: AVAudioFrameCount(outCount) + 1)
     else { return [] }
     input.frameLength = input.frameCapacity
     samples.withUnsafeBufferPointer { input.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
     var fed = false
     converter.convert(to: output, error: nil) { _, status in
       if fed {
-        status.pointee = .endOfStream
+        status.pointee = isLast ? .endOfStream : .noDataNow
         return nil
       }
       fed = true

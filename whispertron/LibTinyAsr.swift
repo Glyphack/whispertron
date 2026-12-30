@@ -13,6 +13,16 @@ actor TinyAsrContext: SpeechModel {
     let text: String
   }
 
+  private struct Event: Decodable {
+    let type: String
+    let words: [Word]?
+    let open: [Word]?
+    let tail: [Word]?
+  }
+
+  // The first word can be lost when speech starts without any silence before it.
+  private static let leadingSilence = [Float](repeating: 0, count: 8000)
+
   private let models: OpaquePointer
   private let language: String
 
@@ -32,12 +42,11 @@ actor TinyAsrContext: SpeechModel {
     tinyasr_free(models)
   }
 
-  func transcribe(samples: [Float], config: AppConfiguration, preview: Bool) -> String {
+  func transcribe(samples: [Float], config: AppConfiguration) -> String {
     let started = Date()
-    // The first word can be lost when speech starts without any silence before it.
-    let padded = [Float](repeating: 0, count: 8000) + samples
+    let padded = Self.leadingSilence + samples
     var error = [CChar](repeating: 0, count: 512)
-    guard let file = tinyasr_file_new(models, language, preview ? 1 : 0, &error, error.count) else {
+    guard let file = tinyasr_file_new(models, language, 0, &error, error.count) else {
       logger.error("Failed to run the model: \(String(cString: error))")
       DiagnosticLog.shared.write("tinyasr failed: \(String(cString: error))")
       return ""
@@ -59,7 +68,48 @@ actor TinyAsrContext: SpeechModel {
     let audioSeconds = String(format: "%.2f", Double(samples.count) / 16000)
     let took = String(format: "%.2f", Date().timeIntervalSince(started))
     DiagnosticLog.shared.write(
-      "\(preview ? "preview" : "transcribe") model=\(config.currentModel.rawValue) language=\(language) audio=\(audioSeconds)s took=\(took)s text=\"\(text)\"")
+      "transcribe model=\(config.currentModel.rawValue) language=\(language) audio=\(audioSeconds)s took=\(took)s text=\"\(text)\"")
     return text
+  }
+
+  func preview(_ recorder: Recorder, config: AppConfiguration, show: @MainActor (String) -> Void) async {
+    var error = [CChar](repeating: 0, count: 512)
+    let clock: @convention(c) () -> Double = { ProcessInfo.processInfo.systemUptime }
+    guard let session = tinyasr_session_new(models, language, clock, 0, 0, &error, error.count) else {
+      logger.error("Failed to start the preview: \(String(cString: error))")
+      DiagnosticLog.shared.write("tinyasr preview failed: \(String(cString: error))")
+      return
+    }
+    defer { tinyasr_session_free(session) }
+    tinyasr_session_set_context(session, config.vocabulary, nil, nil, 0)
+    _ = tinyasr_session_push(session, Self.leadingSilence, Self.leadingSilence.count)
+
+    var resampler: Resampler?
+    var consumed = 0
+    var final: [Word] = []
+    var changing: [Word] = []
+    while (try? await Task.sleep(nanoseconds: 100_000_000)) != nil {
+      let audio = recorder.recorded(from: consumed)
+      guard !audio.samples.isEmpty else { continue }
+      consumed += audio.samples.count
+      if resampler == nil { resampler = Resampler(from: audio.sampleRate) }
+      guard let samples = resampler?.resample(audio.samples, isLast: false),
+        let json = tinyasr_session_push(session, samples, samples.count),
+        let events = try? JSONDecoder().decode([Event].self, from: Data(String(cString: json).utf8)),
+        !events.isEmpty
+      else { continue }
+      for event in events {
+        switch event.type {
+        case "commit":
+          final += event.words ?? []
+          changing = []
+        case "partial":
+          changing = (event.open ?? []) + (event.tail ?? [])
+        default:
+          break
+        }
+      }
+      await show((final + changing).map(\.text).joined(separator: " "))
+    }
   }
 }

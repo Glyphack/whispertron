@@ -824,12 +824,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private func startPreview() {
     previewTask?.cancel()
     previewTask = Task { @MainActor in
-      while true {
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        guard !Task.isCancelled, isRecording, let recorder else { return }
-        guard let context = speechModel else { continue }
-        let text = await context.transcribe(
-          samples: recorder.snapshot(seconds: 10), config: settingsManager.config, preview: true)
+      guard let recorder, let model = try? await ensureModelLoaded() else { return }
+      await model.preview(recorder, config: settingsManager.config) { text in
         guard !Task.isCancelled else { return }
         feedbackViewModel?.liveText = text
       }
@@ -866,7 +862,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let context = try await ensureModelLoaded()
         showFeedback(.transcribing)
-        let text = await context.transcribe(samples: samples, config: settingsManager.config, preview: false)
+        let text = await context.transcribe(samples: samples, config: settingsManager.config)
         logger.info("Transcription completed: \"\(text)\"")
 
         let insertionSucceeded = await insertStringAtCursor(text)
