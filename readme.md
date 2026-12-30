@@ -14,4 +14,4 @@ Then start it with `whispertron`.
 
 Or grab the built application from the releases.
 
-Or build the app using the `./build.sh` script.
+Or build the app using the `./build.sh` script. It needs Xcode and [Rust](https://rustup.rs).

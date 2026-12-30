@@ -12,4 +12,5 @@ models/
 build/
 
 whisper_xcframework/
+tinyasr/
 whisper-*-xcframework.zip

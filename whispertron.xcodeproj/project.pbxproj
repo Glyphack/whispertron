@@ -11,6 +11,7 @@
 		40F8346F2CA70F3B007DAA65 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 40F8346E2CA70F3B007DAA65 /* Assets.xcassets */; };
 		40F8347C2CA71E4E007DAA65 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F8347B2CA71E4E007DAA65 /* main.swift */; };
 		40F834812CA724C8007DAA65 /* LibWhisper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F834802CA724C8007DAA65 /* LibWhisper.swift */; };
+		ED99AA082F0001000000A008 /* LibTinyAsr.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED99AA072F0001000000A007 /* LibTinyAsr.swift */; };
 		40F834832CA72889007DAA65 /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F834822CA72889007DAA65 /* Recorder.swift */; };
 		D73B39372DC6622E00F3B948 /* whisper.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = D73B39362DC6622E00F3B948 /* whisper.xcframework */; };
 		D73B39382DC6622E00F3B948 /* whisper.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = D73B39362DC6622E00F3B948 /* whisper.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -47,6 +48,7 @@
 		40F8346E2CA70F3B007DAA65 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		40F8347B2CA71E4E007DAA65 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		40F834802CA724C8007DAA65 /* LibWhisper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibWhisper.swift; sourceTree = "<group>"; };
+		ED99AA072F0001000000A007 /* LibTinyAsr.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibTinyAsr.swift; sourceTree = "<group>"; };
 		40F834822CA72889007DAA65 /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
 		D73B39362DC6622E00F3B948 /* whisper.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = whisper.xcframework; path = "whisper_xcframework/build-apple/whisper.xcframework"; sourceTree = "<group>"; };
 		D7C3BEB12CBACF0E00AEB012 /* whispertron.entitlements */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.entitlements; path = whispertron.entitlements; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 				ED892BEF2EF0B1BB00D395C2 /* SwiftUI */,
 				40F8346E2CA70F3B007DAA65 /* Assets.xcassets */,
 				40F834802CA724C8007DAA65 /* LibWhisper.swift */,
+				ED99AA072F0001000000A007 /* LibTinyAsr.swift */,
 				40F834822CA72889007DAA65 /* Recorder.swift */,
 				E1A1B1A02EA80A1100000001 /* SettingsManager.swift */,
 				ED892BFE2EF0B88E00D395C2 /* KeyboardShortcutsExtension.swift */,
@@ -245,6 +248,7 @@
 				ED99AA062F0001000000A006 /* ModelsSettingsView.swift in Sources */,
 				40F834832CA72889007DAA65 /* Recorder.swift in Sources */,
 				40F834812CA724C8007DAA65 /* LibWhisper.swift in Sources */,
+				ED99AA082F0001000000A008 /* LibTinyAsr.swift in Sources */,
 				40F8346B2CA70F3A007DAA65 /* AppDelegate.swift in Sources */,
 				ED892BFF2EF0B89000D395C2 /* KeyboardShortcutsExtension.swift in Sources */,
 				ED8DDA1D2F0FC6F2006FB94D /* HistoryView.swift in Sources */,
@@ -412,12 +416,14 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/tinyasr/target/aarch64-apple-darwin/release";
 				MACOSX_DEPLOYMENT_TARGET = 13.5;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.glyphack.whispertron;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/tinyasr/include";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -453,12 +459,14 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/tinyasr/target/aarch64-apple-darwin/release";
 				MACOSX_DEPLOYMENT_TARGET = 13.5;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.glyphack.whispertron;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/tinyasr/include";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;

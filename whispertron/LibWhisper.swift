@@ -16,7 +16,25 @@ enum WhisperError: Error {
   case couldNotInitializeContext
 }
 
-actor WhisperContext {
+protocol SpeechModel: Actor {
+  func transcribe(samples: [Float], config: AppConfiguration) async throws -> String
+  /// Shows the text of the running recording until the task is cancelled.
+  func preview(_ recorder: Recorder, config: AppConfiguration, show: @MainActor (String) -> Void) async
+}
+
+extension Language {
+  /// The languages the multilingual Whisper models know.
+  static let whisper = (0...whisper_lang_max_id())
+    .map { Language(rawValue: String(cString: whisper_lang_str($0))) }
+    .sorted { $0.name < $1.name }
+
+  var whisperName: String? {
+    let id = whisper_lang_id(rawValue)
+    return id < 0 ? nil : String(cString: whisper_lang_str_full(id)).capitalized
+  }
+}
+
+actor WhisperContext: SpeechModel {
   private let context: OpaquePointer
 
   init(context: OpaquePointer) {
@@ -27,7 +45,17 @@ actor WhisperContext {
     whisper_free(context)
   }
 
-  func transcribe(samples: [Float], config: AppConfiguration, preview: Bool = false) -> String {
+  func transcribe(samples: [Float], config: AppConfiguration) -> String {
+    transcribe(samples: samples, config: config, preview: false)
+  }
+
+  func preview(_ recorder: Recorder, config: AppConfiguration, show: @MainActor (String) -> Void) async {
+    while (try? await Task.sleep(nanoseconds: 1_500_000_000)) != nil {
+      await show(transcribe(samples: recorder.snapshot(seconds: 10), config: config, preview: true))
+    }
+  }
+
+  private func transcribe(samples: [Float], config: AppConfiguration, preview: Bool) -> String {
     let padded = samples + [Float](repeating: 0, count: 8000)
     var params = whisper_full_default_params(preview ? WHISPER_SAMPLING_GREEDY : WHISPER_SAMPLING_BEAM_SEARCH)
     params.translate = config.translateToEnglish
@@ -35,7 +63,7 @@ actor WhisperContext {
     params.suppress_nst = true
     if preview { params.temperature_inc = 0 }
     let started = Date()
-    config.language.rawValue.withCString { language in
+    config.usedLanguage.rawValue.withCString { language in
       config.vocabulary.withCString { prompt in
         params.language = language
         params.initial_prompt = prompt
@@ -68,7 +96,7 @@ actor WhisperContext {
     }
     let detected = whisper_lang_str(whisper_full_lang_id(context)).map { String(cString: $0) } ?? "?"
     log.write(
-      "transcribe model=\(config.currentModel.rawValue) language=\(config.language.rawValue) detected=\(detected) translate=\(config.translateToEnglish) vocabulary=\(config.vocabulary.count)chars audio=\(audioSeconds)s took=\(took)s segments=\(segments.count)"
+      "transcribe model=\(config.currentModel.rawValue) language=\(config.usedLanguage.rawValue) detected=\(detected) translate=\(config.translateToEnglish) vocabulary=\(config.vocabulary.count)chars audio=\(audioSeconds)s took=\(took)s segments=\(segments.count)"
     )
     for segment in segments {
       let start = Double(whisper_full_get_segment_t0(context, segment)) / 100
