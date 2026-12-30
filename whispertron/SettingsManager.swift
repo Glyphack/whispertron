@@ -4,16 +4,7 @@ import Combine
 
 // MARK: - 1. Definitions (Enums & Structs)
 
-enum ModelSize: String, CaseIterable {
-    case tiny = "Tiny"
-    case base = "Base"
-    case small = "Small"
-    case medium = "Medium"
-    case large = "Large"
-    case tinyasr = "TinyASR"
-}
-
-enum ModelInfo: String, CaseIterable, Codable {
+enum WhisperModel: String, CaseIterable {
     // Tiny
     case tiny = "ggml-tiny"
     case tinyEn = "ggml-tiny.en"
@@ -52,10 +43,6 @@ enum ModelInfo: String, CaseIterable, Codable {
     case largeV3Turbo = "ggml-large-v3-turbo"
     case largeV3TurboQ5 = "ggml-large-v3-turbo-q5_0"
     case largeV3TurboQ8 = "ggml-large-v3-turbo-q8_0"
-    // TinyASR
-    case tinyasrEnglish = "en-ru-uk"
-    case tinyasrFarsi = "fa"
-    case tinyasrDutch = "nl-sv-no-da-is-af"
 
     var displayName: String {
         switch self {
@@ -92,70 +79,103 @@ enum ModelInfo: String, CaseIterable, Codable {
         case .largeV3Turbo: return "Large V3 Turbo"
         case .largeV3TurboQ5: return "Large V3 Turbo (Q5)"
         case .largeV3TurboQ8: return "Large V3 Turbo (Q8)"
-        case .tinyasrEnglish: return "TinyASR (English)"
-        case .tinyasrFarsi: return "TinyASR (Farsi)"
-        case .tinyasrDutch: return "TinyASR (Dutch)"
         }
     }
 
-    var size: ModelSize {
-        switch self {
-        case .tiny, .tinyEn, .tinyQ5, .tinyEnQ5, .tinyQ8, .tinyEnQ8: return .tiny
-        case .base, .baseEn, .baseQ5, .baseEnQ5, .baseQ8, .baseEnQ8: return .base
-        case .small, .smallEnglish, .smallQ5, .smallEnQ5, .smallQ8, .smallEnglishQ8: return .small
-        case .medium, .mediumEnglish, .mediumQ5, .mediumEnQ5, .mediumQ8, .mediumEnglishQ8: return .medium
-        case .largeV1, .largeV2, .largeV2Q5, .largeV2Q8, .largeV3, .largeV3Q5,
-             .largeV3Turbo, .largeV3TurboQ5, .largeV3TurboQ8: return .large
-        case .tinyasrEnglish, .tinyasrFarsi, .tinyasrDutch: return .tinyasr
-        }
+    var isEnglishOnly: Bool {
+        return rawValue.contains(".en")
     }
 
-    /// The one language a TinyASR model listens for, nil for Whisper models.
-    var tinyasrLanguage: OutputLanguage? {
-        switch self {
-        case .tinyasrEnglish: return .english
-        case .tinyasrFarsi: return .farsi
-        case .tinyasrDutch: return .dutch
-        default: return nil
+    var fileURL: URL {
+        if self == .smallEnglish {
+            return Bundle.main.url(forResource: "model", withExtension: "bin", subdirectory: "models")!
         }
+        return AppSettings.modelsDir.appendingPathComponent("\(rawValue).bin")
     }
 
-    var isBundled: Bool {
-        return self == .smallEnglish
-    }
-    
-    var fileName: String {
-        return tinyasrLanguage == nil ? "\(rawValue).bin" : "\(rawValue).tzf"
-    }
-    
     var downloadURL: URL {
-        guard tinyasrLanguage == nil else {
-            let revision = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"
-            return URL(string: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/\(revision)/models/\(fileName).gz")!
-        }
-        return URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/\(fileName)?download=true")!
+        return URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/\(rawValue).bin?download=true")!
     }
 
-    func load(from path: String) throws -> any SpeechModel {
-        guard let tinyasrLanguage else { return try WhisperContext.createContext(path: path) }
-        return try TinyAsrContext(path: path, language: tinyasrLanguage.rawValue)
+    var megabytes: Int {
+        switch self {
+        case .tinyQ5, .tinyEnQ5: return 32
+        case .tinyQ8, .tinyEnQ8: return 44
+        case .tiny, .tinyEn: return 78
+        case .baseQ5, .baseEnQ5: return 60
+        case .baseQ8, .baseEnQ8: return 82
+        case .base, .baseEn: return 148
+        case .smallQ5, .smallEnQ5: return 190
+        case .smallQ8, .smallEnglishQ8: return 264
+        case .small, .smallEnglish: return 488
+        case .mediumQ5, .mediumEnQ5: return 539
+        case .mediumQ8, .mediumEnglishQ8: return 823
+        case .medium, .mediumEnglish: return 1534
+        case .largeV3TurboQ5: return 574
+        case .largeV3TurboQ8: return 874
+        case .largeV3Turbo: return 1625
+        case .largeV2Q5, .largeV3Q5: return 1081
+        case .largeV2Q8: return 1656
+        case .largeV1, .largeV2, .largeV3: return 3095
+        }
     }
 }
 
-enum OutputLanguage: String, CaseIterable, Codable {
-  case auto = "auto"
-  case english = "en"
-  case farsi = "fa"
-  case dutch = "nl"
+enum ModelInfo: Hashable, RawRepresentable, Codable, CaseIterable {
+    case tinyasr
+    case whisper(WhisperModel)
 
-  var displayName: String {
-    switch self {
-    case .auto: return "Auto"
-    case .english: return "EN"
-    case .farsi: return "FA"
-    case .dutch: return "NL"
+    static let bundled = ModelInfo.whisper(.smallEnglish)
+    static let allCases = [.tinyasr] + WhisperModel.allCases.map(ModelInfo.whisper)
+
+    init?(rawValue: String) {
+        guard let model = ModelInfo.allCases.first(where: { $0.rawValue == rawValue }) else { return nil }
+        self = model
     }
-  }
+
+    var rawValue: String {
+        switch self {
+        case .tinyasr: return "tinyasr"
+        case .whisper(let model): return model.rawValue
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .tinyasr: return "TinyASR"
+        case .whisper(let model): return "Whisper \(model.displayName)"
+        }
+    }
+
+    var canTranslate: Bool {
+        guard case .whisper(let model) = self else { return false }
+        return !model.isEnglishOnly
+    }
+
+    func load(from path: String) throws -> any SpeechModel {
+        switch self {
+        case .tinyasr: return try TinyAsrModel(detectorPath: path)
+        case .whisper: return try WhisperContext.createContext(path: path)
+        }
+    }
+}
+
+/// A spoken language, or `auto` to let the model detect it.
+struct Language: RawRepresentable, Hashable, Codable {
+    let rawValue: String
+
+    static let auto = Language(rawValue: "auto")
+    static let english = Language(rawValue: "en")
+
+    var name: String {
+        if self == .auto { return "Auto detect" }
+        return TinyAsrLanguage.all.first { $0.language == self }?.name ?? whisperName ?? rawValue
+    }
+
+    /// The language without its script or dialect.
+    var base: String {
+        return rawValue.hasPrefix("ku-") ? rawValue : String(rawValue.prefix { $0 != "-" && $0 != "_" })
+    }
 }
 
 enum IconVisibilityMode: String, Codable, CaseIterable {
@@ -178,8 +198,39 @@ struct ModelAutoUnloadSettings: Codable {
 }
 
 struct AppConfiguration: Codable {
-    var currentModel: ModelInfo = .smallEnglish
-    var language: OutputLanguage = .auto
+    /// The TinyASR languages that are added and downloaded.
+    var downloadedLanguages: [TinyAsrLanguage] {
+        return TinyAsrLanguage.all.filter { tinyasrLanguages.contains($0.language) && $0.isOnDisk }
+    }
+
+    /// The languages the selected model can transcribe.
+    var modelLanguages: [Language] {
+        switch currentModel {
+        case .tinyasr: return downloadedLanguages.map(\.language)
+        case .whisper(let model): return model.isEnglishOnly ? [.english] : Language.whisper
+        }
+    }
+
+    /// The language the selected model works with: the chosen one when the model knows it.
+    var usedLanguage: Language {
+        let languages = modelLanguages
+        if languages.count == 1 { return languages[0] }
+        return languages.first { $0 == language } ?? languages.first { $0.base == language.base } ?? .auto
+    }
+
+    /// Says which language is used when the selected model does not know the chosen one.
+    var languageNote: String? {
+        let used = usedLanguage
+        guard language != .auto, used.base != language.base else { return nil }
+        let canDownload = currentModel == .tinyasr && TinyAsrLanguage.all.contains { $0.language.base == language.base }
+        let reason = canDownload ? "is not downloaded for this model" : "is not available in this model"
+        return "\(language.name) \(reason), so \(used == .auto ? "auto detect" : used.name) is used."
+    }
+
+    var currentModel: ModelInfo = .bundled
+    /// The TinyASR languages the user has added.
+    var tinyasrLanguages: [Language] = []
+    var language: Language = .auto
     var translateToEnglish: Bool = false
     var autoUnload: ModelAutoUnloadSettings = ModelAutoUnloadSettings()
     var maxHistoryEntries: Int = 500
@@ -188,15 +239,16 @@ struct AppConfiguration: Codable {
     static let defaults = AppConfiguration()
 
     enum CodingKeys: String, CodingKey {
-        case currentModel, language, translateToEnglish, autoUnload, maxHistoryEntries, iconVisibility, vocabulary
+        case currentModel, tinyasrLanguages, language, translateToEnglish, autoUnload, maxHistoryEntries, iconVisibility, vocabulary
     }
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.currentModel = try c.decodeIfPresent(ModelInfo.self, forKey: .currentModel) ?? .smallEnglish
-        self.language = try c.decodeIfPresent(OutputLanguage.self, forKey: .language) ?? .auto
+        self.currentModel = (try? c.decodeIfPresent(ModelInfo.self, forKey: .currentModel)) ?? .bundled
+        self.tinyasrLanguages = try c.decodeIfPresent([Language].self, forKey: .tinyasrLanguages) ?? []
+        self.language = try c.decodeIfPresent(Language.self, forKey: .language) ?? .auto
         self.translateToEnglish = try c.decodeIfPresent(Bool.self, forKey: .translateToEnglish) ?? false
         self.autoUnload = try c.decodeIfPresent(ModelAutoUnloadSettings.self, forKey: .autoUnload) ?? ModelAutoUnloadSettings()
         self.maxHistoryEntries = try c.decodeIfPresent(Int.self, forKey: .maxHistoryEntries) ?? 500
@@ -211,6 +263,8 @@ class AppSettings: ObservableObject {
 
     @Published var config: AppConfiguration
     @Published var availableModels: [ModelInfo] = []
+    /// Progress of the running downloads by file, since several TinyASR languages can share one file.
+    @Published var downloads: [URL: Double] = [:]
     private let logger = Logger(subsystem: "com.glyphack.whispertron", category: "AppSettings")
 
     init() {
@@ -265,19 +319,17 @@ class AppSettings: ObservableObject {
     
     // MARK: - Model Management Logic
     
-    /// Returns the absolute filesystem path for a specific model, if it exists.
+    /// Returns the absolute filesystem path for a specific model, if it can be used.
+    /// For TinyASR that is the language detector, and at least one language has to be downloaded.
     func getModelPath(for model: ModelInfo) -> String? {
-        if model.isBundled {
-            // Check App Bundle
-            return Bundle.main.url(forResource: "model", withExtension: "bin", subdirectory: "models")!.path
-        } else {
-            // Check Application Support
-            let fileURL = AppSettings.modelsDir.appendingPathComponent(model.fileName)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                return fileURL.path
-            }
+        switch model {
+        case .tinyasr:
+            return config.downloadedLanguages.isEmpty
+                ? nil : Bundle.main.path(forResource: "tinylid", ofType: "bin", inDirectory: "models")
+        case .whisper(let model):
+            let path = model.fileURL.path
+            return FileManager.default.fileExists(atPath: path) ? path : nil
         }
-        return nil
     }
     
     /// Returns the absolute filesystem path for the current model.
@@ -289,7 +341,7 @@ class AppSettings: ObservableObject {
 
         // Fallback to bundled model
         logger.warning("Model \(self.config.currentModel.displayName) not found, falling back to bundled model")
-        let bundledModel = ModelInfo.smallEnglish
+        let bundledModel = ModelInfo.bundled
         config.currentModel = bundledModel
         updateAvailableModels()
         save()
@@ -301,27 +353,38 @@ class AppSettings: ObservableObject {
         return bundledPath
     }
     
-    /// Downloads a model from HuggingFace to the Application Support directory
-    func downloadModel(_ model: ModelInfo, progressHandler: @escaping @MainActor (Double) -> Void) async throws {
-        guard !model.isBundled else { return }
-
-        let destinationURL = AppSettings.modelsDir.appendingPathComponent(model.fileName)
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            logger.info("Model \(model.displayName) already exists.")
-            return
-        }
-
-        logger.info("Starting download: \(model.displayName)")
-
-        try await downloadWithProgress(url: model.downloadURL, destination: destinationURL, progressHandler: progressHandler)
-
-        await MainActor.run {
-            updateAvailableModels()
-        }
-
-        logger.info("Successfully installed model: \(model.displayName)")
+    @MainActor
+    func download(_ model: WhisperModel) async throws {
+        try await download(model.downloadURL, to: model.fileURL)
+        updateAvailableModels()
     }
-    
+
+    /// Adds a TinyASR language, after downloading its file when that is not on disk yet.
+    @MainActor
+    func download(_ language: TinyAsrLanguage, progressHandler: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+        if !language.isOnDisk {
+            try await download(language.downloadURL, to: language.fileURL, progressHandler: progressHandler)
+        }
+        if !config.tinyasrLanguages.contains(language.language) {
+            config.tinyasrLanguages.append(language.language)
+            save()
+        }
+        updateAvailableModels()
+    }
+
+    @MainActor
+    private func download(_ url: URL, to file: URL, progressHandler: @escaping @MainActor (Double) -> Void = { _ in }) async throws {
+        logger.info("Starting download: \(file.lastPathComponent)")
+        downloads[file] = 0
+        defer { downloads[file] = nil }
+        try await downloadWithProgress(url: url, destination: file) { progress in
+            guard self.downloads[file] != nil else { return }
+            self.downloads[file] = progress
+            progressHandler(progress)
+        }
+        logger.info("Finished download: \(file.lastPathComponent)")
+    }
+
     /// Internal helper to handle download with progress
     private func downloadWithProgress(url: URL, destination: URL, progressHandler: @escaping @MainActor (Double) -> Void) async throws {
         return try await withCheckedThrowingContinuation { continuation in
@@ -413,44 +476,13 @@ class AppSettings: ObservableObject {
         return newContext
     }
 
-    /// Downloads a model if needed and confirms with user
-    /// - Parameter model: The model to download
-    /// - Parameter confirmDownload: Callback to show confirmation dialog
-    /// - Parameter progressHandler: Progress callback for download
-    func downloadModelIfNeeded(
-        _ model: ModelInfo,
-        confirmDownload: () async -> Bool,
-        progressHandler: @escaping @MainActor (Double) -> Void
-    ) async throws {
-        // Check if already available
-        if isModelAvailable(model) {
-            return
-        }
-
-        logger.info("Model not available, requesting download: \(model.displayName)")
-
-        // Confirm with user
-        let shouldDownload = await confirmDownload()
-        guard shouldDownload else {
-            throw NSError(
-                domain: "AppSettings",
-                code: 6,
-                userInfo: [NSLocalizedDescriptionKey: "Download cancelled by user"]
-            )
-        }
-
-        // Download the model
-        try await downloadModel(model, progressHandler: progressHandler)
-        logger.info("Model download completed: \(model.displayName)")
-    }
-
     // MARK: - Settings Management Methods
 
     @MainActor
-    func setOutputLanguage(_ language: OutputLanguage) {
+    func setLanguage(_ language: Language) {
         config.language = language
         save()
-        logger.info("language set to: \(language.displayName)")
+        logger.info("language set to: \(language.name)")
     }
 
     @MainActor
@@ -465,7 +497,9 @@ class AppSettings: ObservableObject {
     /// Resets all settings to their default values and saves to disk
     @MainActor
     func resetToDefaults() async {
+        let languages = config.tinyasrLanguages
         config = AppConfiguration.defaults
+        config.tinyasrLanguages = languages
         save()
         logger.info("Settings reset to defaults")
     }

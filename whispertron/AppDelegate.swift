@@ -64,7 +64,7 @@ class HistoryManager: ObservableObject {
   }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
   // MARK: - Properties
 
   private var statusItem: NSStatusItem?
@@ -199,8 +199,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
     let menu = NSMenu()
+    menu.addItem(NSMenuItem(title: "Models", action: nil, keyEquivalent: ""))
+    addModelItems(to: menu)
+    menu.addItem(NSMenuItem.separator())
     menu.addItem(NSMenuItem(title: "Show Window", action: #selector(showMainWindowFromDock), keyEquivalent: ""))
     return menu
+  }
+
+  /// Adds the downloaded models, with a check mark on the selected one.
+  private func addModelItems(to menu: NSMenu) {
+    for model in settingsManager.availableModels {
+      let item = NSMenuItem(title: model.displayName, action: #selector(didSelectModel(_:)), keyEquivalent: "")
+      item.representedObject = model
+      item.state = model == settingsManager.config.currentModel ? .on : .off
+      menu.addItem(item)
+    }
+    menu.addItem(NSMenuItem(title: "Get More Models...", action: #selector(openModels), keyEquivalent: ""))
+  }
+
+  @objc func openModels() {
+    openMainWindow(initialTab: .models)
   }
 
   @objc private func showMainWindowFromDock() {
@@ -459,33 +477,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     menu.addItem(NSMenuItem.separator())
 
     let modelsMenuItem = NSMenuItem(title: "Models", action: nil, keyEquivalent: "")
-    let modelsSubmenu = NSMenu()
-    for model in ModelInfo.allCases {
-      let modelItem = NSMenuItem(
-        title: model.displayName,
-        action: #selector(didSelectModel(_:)),
-        keyEquivalent: ""
-      )
-      modelItem.representedObject = model
-      modelsSubmenu.addItem(modelItem)
-    }
-    modelsMenuItem.submenu = modelsSubmenu
+    modelsMenuItem.submenu = NSMenu()
     menu.addItem(modelsMenuItem)
 
     menu.addItem(NSMenuItem.separator())
 
     let languageMenuItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
-    let languageSubmenu = NSMenu()
-    for language in OutputLanguage.allCases {
-      let languageItem = NSMenuItem(
-        title: language.displayName,
-        action: #selector(didSelectLanguage(_:)),
-        keyEquivalent: ""
-      )
-      languageItem.representedObject = language
-      languageSubmenu.addItem(languageItem)
-    }
-    languageMenuItem.submenu = languageSubmenu
+    languageMenuItem.submenu = NSMenu()
     menu.addItem(languageMenuItem)
 
     let translateItem = NSMenuItem(
@@ -580,66 +578,46 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     NSApp.mainMenu = mainMenu
   }
 
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    guard menuItem.action == #selector(toggleTranslateToEnglish(_:)) else { return true }
+    let canTranslate = settingsManager.config.currentModel.canTranslate
+    menuItem.toolTip = canTranslate ? nil : "The selected model does not use this setting."
+    return canTranslate
+  }
+
   private func updateModelMenuSelection() {
-    guard let menu = statusItem?.menu,
-          let modelsMenuItem = menu.item(withTitle: "Models"),
-          let modelsSubmenu = modelsMenuItem.submenu else {
-      return
-    }
-
-    Task {
-        let currentModel = settingsManager.config.currentModel
-
-      DispatchQueue.main.async {
-        for item in modelsSubmenu.items {
-          if let model = item.representedObject as? ModelInfo {
-            item.state = model == currentModel ? .on : .off
-
-            Task {
-                let isAvailable = self.settingsManager.getModelPath(for: model) != nil
-              DispatchQueue.main.async {
-                 if isAvailable == true {
-                  item.title = "\(model.displayName)"
-                } else {
-                  item.title = "\(model.displayName) (download)"
-                }
-              }
-            }
-          }
-        }
-      }
-    }
+    guard let modelsSubmenu = statusItem?.menu?.item(withTitle: "Models")?.submenu else { return }
+    modelsSubmenu.removeAllItems()
+    addModelItems(to: modelsSubmenu)
   }
 
+  /// Lists the languages of the selected model, with a check mark on the one it uses.
   private func updateLanguageMenuSelection() {
-    guard let menu = statusItem?.menu,
-          let languageMenuItem = menu.item(withTitle: "Language"),
-          let languageSubmenu = languageMenuItem.submenu else {
-      return
+    guard let submenu = statusItem?.menu?.item(withTitle: "Language")?.submenu else { return }
+    submenu.removeAllItems()
+    let config = settingsManager.config
+    if let note = config.languageNote {
+      let item = NSMenuItem(title: note, action: nil, keyEquivalent: "")
+      item.attributedTitle = NSAttributedString(string: note, attributes: [.foregroundColor: NSColor.systemRed])
+      submenu.addItem(item)
+      submenu.addItem(NSMenuItem.separator())
     }
-
-    let currentLanguage = settingsManager.config.language
-    for item in languageSubmenu.items {
-      if let language = item.representedObject as? OutputLanguage {
-        item.state = language == currentLanguage ? .on : .off
-      }
+    let languages = config.modelLanguages
+    let hasChoice = languages.count > 1
+    for language in (hasChoice ? [.auto] : []) + languages {
+      let item = NSMenuItem(
+        title: language.name, action: hasChoice ? #selector(didSelectLanguage(_:)) : nil, keyEquivalent: "")
+      item.representedObject = language
+      item.state = language == config.usedLanguage ? .on : .off
+      submenu.addItem(item)
     }
   }
 
-  @objc func didSelectLanguage(_ sender: NSMenuItem) {
-    guard let language = sender.representedObject as? OutputLanguage else {
-      return
-    }
-
-    Task {
-      await MainActor.run {
-        settingsManager.setOutputLanguage(language)
-      }
-      await MainActor.run {
-        self.updateLanguageMenuSelection()
-      }
-      logger.info("language changed to: \(language.displayName)")
-    }
+  @MainActor @objc func didSelectLanguage(_ sender: NSMenuItem) {
+    guard let language = sender.representedObject as? Language else { return }
+    settingsManager.setLanguage(language)
+    updateLanguageMenuSelection()
+    logger.info("language changed to: \(language.name)")
   }
 
   @objc func toggleTranslateToEnglish(_ sender: NSMenuItem) {
@@ -721,11 +699,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
           return
         }
 
-        if settingsManager.isModelAvailable(model) {
-          await switchModel(to: model)
-        } else {
-          await downloadAndSwitchModel(to: model)
-        }
+        await switchModel(to: model)
       }
     }
 
@@ -747,6 +721,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       activeModel = model
 
       updateModelMenuSelection()
+      updateLanguageMenuSelection()
       showFeedback(nil)
 
       logger.info("Successfully switched to model: \(model.displayName)")
@@ -759,44 +734,46 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
   }
 
-  private func downloadAndSwitchModel(to model: ModelInfo) async {
-    do {
-      // Use SettingsManager to download the model
-      try await settingsManager.downloadModelIfNeeded(
-        model,
-        confirmDownload: { await self.confirmDownload(for: model) },
-        progressHandler: { @MainActor progress in
-          self.showFeedback(.downloading(progress: progress))
-          self.logger.info("Download progress: \(Int(progress * 100))%")
-        }
-      )
-
-      logger.info("Download completed for \(model.displayName)")
-
-      // Switch to the newly downloaded model
-      await switchModel(to: model)
-
-    } catch {
-      logger.error("Error downloading model: \(error.localizedDescription)")
-      showFeedback(nil)
-      showAlert(title: "Download Failed", message: error.localizedDescription)
+  /// Lets the user download the model of a language that was heard, or use a downloaded one for this recording.
+  @MainActor
+  private func handle(_ missing: MissingLanguage, samples: [Float]) async {
+    showFeedback(nil)
+    let alert = NSAlert()
+    alert.messageText = "This sounds like \(missing.name)"
+    var choices: [TinyAsrLanguage] = []
+    if let language = missing.language {
+      alert.informativeText = language.isOnDisk
+        ? "It is not in your languages yet, but it is already on this Mac."
+        : "Its TinyASR model is not downloaded yet (about 35 MB)."
+      alert.addButton(withTitle: "\(language.isOnDisk ? "Add" : "Download") \(language.name)")
+      choices.append(language)
+    } else {
+      alert.informativeText = "TinyASR has no model for this language. A multilingual Whisper model may know it."
     }
-  }
+    alert.addButton(withTitle: "Use \(missing.closest.name)")
+    choices.append(missing.closest)
+    alert.informativeText += " The text will be copied to the clipboard."
+    alert.addButton(withTitle: "Cancel")
+    NSApp.activate(ignoringOtherApps: true)
+    let choice = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    guard choices.indices.contains(choice) else { return }
 
-  private func confirmDownload(for model: ModelInfo) async -> Bool {
-    return await withCheckedContinuation { continuation in
-      DispatchQueue.main.async {
-        let alert = NSAlert()
-        alert.messageText = "Download \(model.displayName)?"
-        let modelsPath = AppSettings.modelsDir.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        alert.informativeText = "This will download the model to \(modelsPath)/. The download may take a few minutes depending on your internet connection."
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Download")
-        alert.addButton(withTitle: "Cancel")
-
-        let response = alert.runModal()
-        continuation.resume(returning: response == .alertFirstButtonReturn)
+    do {
+      try await settingsManager.download(choices[choice]) { self.showFeedback(.downloading(progress: $0)) }
+      updateLanguageMenuSelection()
+      showFeedback(.transcribing)
+      var config = settingsManager.config
+      config.language = choices[choice].language
+      let text = try await ensureModelLoaded().transcribe(samples: samples, config: config)
+      guard !text.isEmpty else {
+        showError("No \(choices[choice].name) text was recognized in this recording.")
+        return
       }
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+      historyManager.addEntry(text: text)
+    } catch {
+      showError("Could not transcribe: \(error.localizedDescription)")
     }
   }
 
@@ -862,7 +839,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let context = try await ensureModelLoaded()
         showFeedback(.transcribing)
-        let text = await context.transcribe(samples: samples, config: settingsManager.config)
+        let text = try await context.transcribe(samples: samples, config: settingsManager.config)
         logger.info("Transcription completed: \"\(text)\"")
 
         let insertionSucceeded = await insertStringAtCursor(text)
@@ -873,6 +850,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         historyManager.addEntry(text: text)
+      } catch let missing as MissingLanguage {
+        await handle(missing, samples: samples)
       } catch {
         logger.error("Error loading model: \(error.localizedDescription)")
         showError("Could not load the model: \(error.localizedDescription)")

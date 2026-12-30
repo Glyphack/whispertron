@@ -38,15 +38,17 @@ else
     echo "Downloading tinyasr: $TINYASR_VERSION"
     rm -rf tinyasr
     git init -q tinyasr
-    git -C tinyasr sparse-checkout set --no-cone /src/ /include/ /Cargo.toml /models/silero_vad.onnx.gz
+    git -C tinyasr sparse-checkout set --no-cone /src/ /include/ /Cargo.toml /models/silero_vad.onnx.gz /models/tinylid.bin.gz
     git -C tinyasr fetch -q --depth 1 --filter=blob:none https://github.com/dkaraush/tinyasr.git "$TINYASR_VERSION"
     git -C tinyasr checkout -q FETCH_HEAD
 fi
 
 gunzip -c tinyasr/models/silero_vad.onnx.gz > whispertron/models/silero_vad.onnx
+gunzip -c tinyasr/models/tinylid.bin.gz > whispertron/models/tinylid.bin
 cat > tinyasr/include/module.modulemap <<EOF
 module tinyasr {
   header "tinyasr.h"
+  header "tinylid.h"
   link "tinyasr"
   export *
 }

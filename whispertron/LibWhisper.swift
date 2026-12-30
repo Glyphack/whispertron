@@ -17,9 +17,21 @@ enum WhisperError: Error {
 }
 
 protocol SpeechModel: Actor {
-  func transcribe(samples: [Float], config: AppConfiguration) -> String
+  func transcribe(samples: [Float], config: AppConfiguration) async throws -> String
   /// Shows the text of the running recording until the task is cancelled.
   func preview(_ recorder: Recorder, config: AppConfiguration, show: @MainActor (String) -> Void) async
+}
+
+extension Language {
+  /// The languages the multilingual Whisper models know.
+  static let whisper = (0...whisper_lang_max_id())
+    .map { Language(rawValue: String(cString: whisper_lang_str($0))) }
+    .sorted { $0.name < $1.name }
+
+  var whisperName: String? {
+    let id = whisper_lang_id(rawValue)
+    return id < 0 ? nil : String(cString: whisper_lang_str_full(id)).capitalized
+  }
 }
 
 actor WhisperContext: SpeechModel {
@@ -51,7 +63,7 @@ actor WhisperContext: SpeechModel {
     params.suppress_nst = true
     if preview { params.temperature_inc = 0 }
     let started = Date()
-    config.language.rawValue.withCString { language in
+    config.usedLanguage.rawValue.withCString { language in
       config.vocabulary.withCString { prompt in
         params.language = language
         params.initial_prompt = prompt
@@ -84,7 +96,7 @@ actor WhisperContext: SpeechModel {
     }
     let detected = whisper_lang_str(whisper_full_lang_id(context)).map { String(cString: $0) } ?? "?"
     log.write(
-      "transcribe model=\(config.currentModel.rawValue) language=\(config.language.rawValue) detected=\(detected) translate=\(config.translateToEnglish) vocabulary=\(config.vocabulary.count)chars audio=\(audioSeconds)s took=\(took)s segments=\(segments.count)"
+      "transcribe model=\(config.currentModel.rawValue) language=\(config.usedLanguage.rawValue) detected=\(detected) translate=\(config.translateToEnglish) vocabulary=\(config.vocabulary.count)chars audio=\(audioSeconds)s took=\(took)s segments=\(segments.count)"
     )
     for segment in segments {
       let start = Double(whisper_full_get_segment_t0(context, segment)) / 100
