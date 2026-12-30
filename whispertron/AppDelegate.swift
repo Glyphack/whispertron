@@ -72,6 +72,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private var speechModel: (any SpeechModel)?
   private var recorder: Recorder?
   private var modelLoad: Task<any SpeechModel, Error>?
+  /// The model that `speechModel` or `modelLoad` belongs to.
+  private var activeModel: ModelInfo?
   private var unloadTimer: Timer?
   private var previewTask: Task<Void, Never>?
   private var settingsManager: AppSettings = AppSettings()
@@ -662,13 +664,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   @MainActor
   private func ensureModelLoaded() async throws -> any SpeechModel {
-    if let speechModel { return speechModel }
-    let path = settingsManager.getCurrentModelPath()
-    let model = settingsManager.config.currentModel
-    let load = modelLoad ?? Task.detached {
-      try model.load(from: path)
+    let selected = settingsManager.config.currentModel
+    if activeModel != selected, settingsManager.isModelAvailable(selected) {
+      speechModel = nil
+      modelLoad = nil
     }
-    modelLoad = load
+    if let speechModel { return speechModel }
+    let load: Task<any SpeechModel, Error>
+    if let modelLoad {
+      load = modelLoad
+    } else {
+      let path = settingsManager.getCurrentModelPath()
+      let model = settingsManager.config.currentModel
+      load = Task.detached { try model.load(from: path) }
+      modelLoad = load
+      activeModel = model
+    }
     defer {
       if modelLoad == load { modelLoad = nil }
     }
@@ -733,6 +744,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       }
       modelLoad = nil
       speechModel = context
+      activeModel = model
 
       updateModelMenuSelection()
       showFeedback(nil)
