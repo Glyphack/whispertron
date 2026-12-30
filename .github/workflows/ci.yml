@@ -45,4 +45,5 @@ jobs:
           files: ${{ steps.package.outputs.zip_name }}
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
+          prerelease: ${{ contains(env.TAG, '-') }}
           body: 'Automated release of whispertron'
