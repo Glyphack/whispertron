@@ -11,13 +11,14 @@ Lint: No linter configured
 
 # Architecture
 
-macOS dictation app using Whisper.cpp via xcframework. HotKey triggers recording, transcribes audio, injects text via CGEvent. Uses AVAudioEngine for recording.
+macOS dictation app using Whisper.cpp via xcframework. HotKey triggers recording, transcribes audio, injects text via CGEvent. TinyASR (Rust static library built by build.sh) is a second engine. Uses AVAudioEngine for recording.
 
 Key components:
 
 - AppDelegate.swift: Main app logic, hotkey handling, text injection
 - Recorder.swift: Audio recording and transcription
 - LibWhisper.swift: Whisper.cpp bindings
+- LibTinyAsr.swift: tinyasr bindings, one model per language
 - ViewController.swift: UI (if any)
 
 # Code Style

@@ -69,9 +69,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   private var statusItem: NSStatusItem?
   private var recordMenuItem: NSMenuItem?
-  private var whisperContext: WhisperContext?
+  private var speechModel: (any SpeechModel)?
   private var recorder: Recorder?
-  private var modelLoad: Task<WhisperContext, Error>?
+  private var modelLoad: Task<any SpeechModel, Error>?
   private var unloadTimer: Timer?
   private var previewTask: Task<Void, Never>?
   private var settingsManager: AppSettings = AppSettings()
@@ -661,10 +661,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   // MARK: - Model Management
 
   @MainActor
-  private func ensureModelLoaded() async throws -> WhisperContext {
-    if let whisperContext { return whisperContext }
-    let load = modelLoad ?? Task.detached { [path = settingsManager.getCurrentModelPath()] in
-      try WhisperContext.createContext(path: path)
+  private func ensureModelLoaded() async throws -> any SpeechModel {
+    if let speechModel { return speechModel }
+    let path = settingsManager.getCurrentModelPath()
+    let model = settingsManager.config.currentModel
+    let load = modelLoad ?? Task.detached {
+      try model.load(from: path)
     }
     modelLoad = load
     defer {
@@ -672,17 +674,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     let context = try await load.value
     if modelLoad == load {
-      whisperContext = context
+      speechModel = context
       logger.info("Model loaded")
     }
-    return whisperContext ?? context
+    return speechModel ?? context
   }
 
   @MainActor
   private func scheduleUnload() {
     unloadTimer?.invalidate()
     let autoUnload = settingsManager.config.autoUnload
-    guard autoUnload.enabled, whisperContext != nil, !isRecording else { return }
+    guard autoUnload.enabled, speechModel != nil, !isRecording else { return }
     let timeout = TimeInterval(autoUnload.timeoutMinutes * 60)
     logger.info("Scheduling model unload in \(timeout) seconds")
     unloadTimer = Timer.scheduledTimer(
@@ -691,7 +693,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   @MainActor
   @objc private func unloadModel() {
-    whisperContext = nil
+    speechModel = nil
     logger.info("Model unloaded")
   }
 
@@ -727,10 +729,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       showFeedback(.transcribing)
 
       let context = try await settingsManager.switchToModel(model) { path in
-        try WhisperContext.createContext(path: path)
+        try model.load(from: path)
       }
       modelLoad = nil
-      whisperContext = context
+      speechModel = context
 
       updateModelMenuSelection()
       showFeedback(nil)
@@ -813,7 +815,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       while true {
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         guard !Task.isCancelled, isRecording, let recorder else { return }
-        guard let context = whisperContext else { continue }
+        guard let context = speechModel else { continue }
         let text = await context.transcribe(
           samples: recorder.snapshot(seconds: 10), config: settingsManager.config, preview: true)
         guard !Task.isCancelled else { return }
@@ -847,12 +849,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       }
 
       do {
-        if whisperContext == nil {
+        if speechModel == nil {
           showFeedback(.loading)
         }
         let context = try await ensureModelLoaded()
         showFeedback(.transcribing)
-        let text = await context.transcribe(samples: samples, config: settingsManager.config)
+        let text = await context.transcribe(samples: samples, config: settingsManager.config, preview: false)
         logger.info("Transcription completed: \"\(text)\"")
 
         let insertionSucceeded = await insertStringAtCursor(text)

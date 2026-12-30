@@ -27,7 +27,7 @@ struct ModelsSettingsView: View {
             handleModelChange(newModel)
           }
         } label: {
-          Label("Whisper model", systemImage: "waveform")
+          Label("Speech model", systemImage: "waveform")
             .symbolRenderingMode(.hierarchical)
         }
 
@@ -44,7 +44,7 @@ struct ModelsSettingsView: View {
       } header: {
         Text("Model")
       } footer: {
-        Text("Larger models are more accurate but slower and use more memory. Quantized variants (Q5/Q8) reduce memory at a small accuracy cost.")
+        Text("Larger models are more accurate but slower and use more memory. Quantized variants (Q5/Q8) reduce memory at a small accuracy cost. TinyASR models are small and fast, but each one works in one language only and ignores the language and translate settings below.")
           .font(.caption)
           .foregroundColor(.secondary)
       }

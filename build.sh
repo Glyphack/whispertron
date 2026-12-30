@@ -30,6 +30,29 @@ else
     unzip -q -d whisper_xcframework "$FILE_PATH"
 fi
 
+TINYASR_VERSION="c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
+
+if [ "$(git -C tinyasr rev-parse --verify --quiet HEAD 2>/dev/null)" = "$TINYASR_VERSION" ]; then
+    echo "tinyasr already downloaded."
+else
+    echo "Downloading tinyasr: $TINYASR_VERSION"
+    rm -rf tinyasr
+    git init -q tinyasr
+    git -C tinyasr sparse-checkout set --no-cone /src/ /include/ /Cargo.toml /models/silero_vad.onnx.gz
+    git -C tinyasr fetch -q --depth 1 --filter=blob:none https://github.com/dkaraush/tinyasr.git "$TINYASR_VERSION"
+    git -C tinyasr checkout -q FETCH_HEAD
+fi
+
+gunzip -c tinyasr/models/silero_vad.onnx.gz > whispertron/models/silero_vad.onnx
+cat > tinyasr/include/module.modulemap <<EOF
+module tinyasr {
+  header "tinyasr.h"
+  link "tinyasr"
+  export *
+}
+EOF
+(cd tinyasr && cargo build --release --features c-api --target aarch64-apple-darwin)
+
 xcodebuild -project whispertron.xcodeproj -scheme whispertron -configuration Release -derivedDataPath build build ARCHS=arm64
 
 echo "you'll probably need to reset accessibility permissions before the build will work:"

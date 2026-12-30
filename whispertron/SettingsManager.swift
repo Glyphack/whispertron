@@ -10,6 +10,7 @@ enum ModelSize: String, CaseIterable {
     case small = "Small"
     case medium = "Medium"
     case large = "Large"
+    case tinyasr = "TinyASR"
 }
 
 enum ModelInfo: String, CaseIterable, Codable {
@@ -51,6 +52,10 @@ enum ModelInfo: String, CaseIterable, Codable {
     case largeV3Turbo = "ggml-large-v3-turbo"
     case largeV3TurboQ5 = "ggml-large-v3-turbo-q5_0"
     case largeV3TurboQ8 = "ggml-large-v3-turbo-q8_0"
+    // TinyASR
+    case tinyasrEnglish = "en-ru-uk"
+    case tinyasrFarsi = "fa"
+    case tinyasrDutch = "nl-sv-no-da-is-af"
 
     var displayName: String {
         switch self {
@@ -87,6 +92,9 @@ enum ModelInfo: String, CaseIterable, Codable {
         case .largeV3Turbo: return "Large V3 Turbo"
         case .largeV3TurboQ5: return "Large V3 Turbo (Q5)"
         case .largeV3TurboQ8: return "Large V3 Turbo (Q8)"
+        case .tinyasrEnglish: return "TinyASR (English)"
+        case .tinyasrFarsi: return "TinyASR (Farsi)"
+        case .tinyasrDutch: return "TinyASR (Dutch)"
         }
     }
 
@@ -98,6 +106,17 @@ enum ModelInfo: String, CaseIterable, Codable {
         case .medium, .mediumEnglish, .mediumQ5, .mediumEnQ5, .mediumQ8, .mediumEnglishQ8: return .medium
         case .largeV1, .largeV2, .largeV2Q5, .largeV2Q8, .largeV3, .largeV3Q5,
              .largeV3Turbo, .largeV3TurboQ5, .largeV3TurboQ8: return .large
+        case .tinyasrEnglish, .tinyasrFarsi, .tinyasrDutch: return .tinyasr
+        }
+    }
+
+    /// The one language a TinyASR model listens for, nil for Whisper models.
+    var tinyasrLanguage: OutputLanguage? {
+        switch self {
+        case .tinyasrEnglish: return .english
+        case .tinyasrFarsi: return .farsi
+        case .tinyasrDutch: return .dutch
+        default: return nil
         }
     }
 
@@ -106,11 +125,20 @@ enum ModelInfo: String, CaseIterable, Codable {
     }
     
     var fileName: String {
-        return "\(self.rawValue).bin"
+        return tinyasrLanguage == nil ? "\(rawValue).bin" : "\(rawValue).tzf"
     }
     
     var downloadURL: URL {
+        guard tinyasrLanguage == nil else {
+            let revision = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"
+            return URL(string: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/\(revision)/models/\(fileName).gz")!
+        }
         return URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/\(fileName)?download=true")!
+    }
+
+    func load(from path: String) throws -> any SpeechModel {
+        guard let tinyasrLanguage else { return try WhisperContext.createContext(path: path) }
+        return try TinyAsrContext(path: path, language: tinyasrLanguage.rawValue)
     }
 }
 
@@ -316,7 +344,15 @@ class AppSettings: ObservableObject {
                     if FileManager.default.fileExists(atPath: destination.path) {
                         try FileManager.default.removeItem(at: destination)
                     }
-                    try FileManager.default.moveItem(at: localURL, to: destination)
+                    if url.pathExtension == "gz" {
+                        let gzip = try Data(contentsOf: localURL)
+                        // A gzip header is 10 bytes, then a zero-terminated file name when bit 3 of the flags is set.
+                        let hasName = gzip.count > 10 && gzip[3] & 8 != 0
+                        let body = hasName ? gzip.dropFirst(10).drop { $0 != 0 }.dropFirst() : gzip.dropFirst(10)
+                        try (Data(body) as NSData).decompressed(using: .zlib).write(to: destination, options: .atomic)
+                    } else {
+                        try FileManager.default.moveItem(at: localURL, to: destination)
+                    }
                     continuation.resume()
                 } catch {
                     continuation.resume(throwing: error)
@@ -353,12 +389,12 @@ class AppSettings: ObservableObject {
 
     /// Switches to a new model by loading its context
     /// - Parameter model: The model to switch to
-    /// - Parameter createContext: Callback to create WhisperContext with model path
-    /// - Returns: The new WhisperContext
+    /// - Parameter createContext: Callback to load the model from its path
+    /// - Returns: The loaded model
     func switchToModel(
         _ model: ModelInfo,
-        createContext: (String) throws -> WhisperContext
-    ) async throws -> WhisperContext {
+        createContext: (String) throws -> any SpeechModel
+    ) async throws -> any SpeechModel {
         logger.info("Switching to model: \(model.displayName)")
 
         guard let modelPath = getModelPath(for: model) else {
